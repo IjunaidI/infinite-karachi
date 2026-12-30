@@ -1,0 +1,8 @@
+duckdb
+numpy
+scipy
+shapely
+pyproj
+pyshp
+scikit-image
+Pillow
