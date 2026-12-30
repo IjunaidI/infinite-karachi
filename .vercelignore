@@ -1,0 +1,4 @@
+pipeline
+docs
+README.md
+.env*

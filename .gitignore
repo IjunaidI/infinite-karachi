@@ -1,0 +1,13 @@
+.DS_Store
+node_modules/
+.vercel
+.env*
+__pycache__/
+
+# working files made by the map pipeline
+pipeline/*.db
+pipeline/*.npz
+pipeline/*.pkl
+pipeline/meta.json
+pipeline/inf05/
+pipeline/inf17/
