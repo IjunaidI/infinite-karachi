@@ -8,7 +8,7 @@ export const U = {
 };
 export const HAZE = /* glsl */`
 uniform vec3 uSun,uHz,uHs,uZen,uSunC,uCar,uCarD; uniform float uFog,uNight,uTime,uWet,uHead;
-vec3 haze(vec3 d){ float s=max(dot(normalize(vec3(d.x,max(d.y,0.)*.35,d.z)),normalize(vec3(uSun.x,max(uSun.y,.0)*.35,uSun.z))),0.); return mix(uHz,uHs,.72*pow(s,6.)+.18*pow(s,2.)); }
+vec3 haze(vec3 d){ float s=max(dot(normalize(vec3(d.x,max(d.y,0.)*.35+1e-4,d.z)),normalize(vec3(uSun.x,max(uSun.y,.0)*.35,uSun.z))),0.); return mix(uHz,uHs,.72*pow(s,6.)+.18*pow(s,2.)); }
 float fogAmt(vec3 v){ float d=length(v)*uFog; return 1.-exp(-pow(d,3.3)*4.); }
 float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
 float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -29,7 +29,7 @@ float skyAt(vec3 p,vec3 n){ if(uSM.z<.5) return 1.; vec2 q=p.xz+n.xz*3.,w=abs(q-
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\nvarying vec3 vRay;\n#endif';
 THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\nvRay=transpose(mat3(viewMatrix))*mvPosition.xyz;\n#endif';
 THREE.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\nvarying vec3 vRay;\nfloat gA=1.;\n' + HAZE + LIT + '#endif';
-THREE.ShaderChunk.fog_fragment = '#ifdef USE_FOG\ngl_FragColor.rgb=mix(gl_FragColor.rgb,haze(normalize(vRay)),fogAmt(vRay));\n#ifdef CARPX\ngA=1.25;\n#endif\n#ifdef OPAQUE\ngl_FragColor.a=gA;\n#endif\n#endif';
+THREE.ShaderChunk.fog_fragment = '#ifdef USE_FOG\ngl_FragColor.rgb=mix(gl_FragColor.rgb,haze(normalize(vRay)),fogAmt(vRay));\n#ifdef CARPX\ngA=1.25;\n#endif\ngl_FragColor.rgb=min(gl_FragColor.rgb,vec3(64.)); // a sun glint can pass 65504, which the picture stores as infinity\n#ifdef OPAQUE\ngl_FragColor.a=gA;\n#endif\n#endif';
 // Alpha carries a note for the picture passes: below 1 = how mirror-like (puddles), 1 = still, 1.25 = the car, 2 and up = traffic, with its heading and speed.
 { const c = THREE.ShaderChunk, a = c.lights_fragment_begin, i0 = a.indexOf('directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap'), i1 = a.indexOf('RE_Direct(', i0), line = a.slice(i0, a.indexOf('\n', i0));
   let t = a.slice(0, i0) + '#ifdef USE_FOG\nif(dot(geometryNormal,directLight.direction)>0.){ vec3 lp_=vRay+cameraPosition; float lw_=receiveShadow?nearW(lp_):0., ls_=1.; if(lw_>0.) ls_=' + line.slice(line.indexOf('getShadow'), line.lastIndexOf(':')).trim() + '; directLight.color*=citySun(lp_,(vec4(geometryNormal,0.)*viewMatrix).xyz,ls_,lw_); }\n#else\n' + line + '\n#endif\n#elif defined(USE_FOG)\nif(dot(geometryNormal,directLight.direction)>0.) directLight.color*=uSM.y<.5?1.:citySun(vRay+cameraPosition,(vec4(geometryNormal,0.)*viewMatrix).xyz,1.,0.);\n#endif\n' + a.slice(i1);

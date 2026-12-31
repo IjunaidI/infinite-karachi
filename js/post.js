@@ -10,6 +10,7 @@ const COMMON = /* glsl */`precision highp float; precision highp sampler2D; vary
 uniform sampler2D tC,tD,tG,tR; uniform vec4 uPJ; uniform vec2 uNF; uniform mat4 uCW; uniform vec3 uCP; uniform vec2 uRS; uniform float uF;
 float lin(float z){ return uNF.x*uNF.y/(uNF.y-z*(uNF.y-uNF.x)); }
 vec3 vpos(vec2 uv,float d){ return vec3((uv*2.-1.+uPJ.zw)*uPJ.xy*d,-d); }
+bool bad(vec3 c){ uvec3 b=floatBitsToUint(c)&uvec3(0x7f800000u); return b.x==0x7f800000u||b.y==0x7f800000u||b.z==0x7f800000u; } // infinity or not a number
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p+uF*5.588238,vec2(.06711056,.00583715)))); }
 `;
 // corner shading (R), sunbeams (G), distance (B)
@@ -17,7 +18,7 @@ const FX = COMMON + HAZE + LIT + /* glsl */`uniform float uN,uSteps,uPS;
 vec3 at(ivec2 i){ i=clamp(i,ivec2(0),ivec2(uRS)-1); return vpos((vec2(i)+.5)/uRS,lin(texelFetch(tD,i,0).r)); }
 void main(){ ivec2 i=ivec2(v*uRS); float z=texelFetch(tD,i,0).r, d=lin(z); vec2 px=(vec2(i)+.5); vec3 p=vpos(px/uRS,d); float ao=1., g=ign(floor(gl_FragCoord.xy)), bm=0.;
  if(uN>.5&&z<1.&&d<260.){
-  vec3 l=at(i-ivec2(1,0)),r=at(i+ivec2(1,0)),b=at(i-ivec2(0,1)),t=at(i+ivec2(0,1)); vec3 dx=abs(r.z-p.z)<abs(p.z-l.z)?r-p:p-l, dy=abs(t.z-p.z)<abs(p.z-b.z)?t-p:p-b; vec3 n=normalize(cross(dx,dy));
+  vec3 l=at(i-ivec2(1,0)),r=at(i+ivec2(1,0)),b=at(i-ivec2(0,1)),t=at(i+ivec2(0,1)); vec3 dx=abs(r.z-p.z)<abs(p.z-l.z)?r-p:p-l, dy=abs(t.z-p.z)<abs(p.z-b.z)?t-p:p-b; vec3 n=cross(dx,dy); n/=max(length(n),1e-9);
   const float R=2.2; float rp=clamp(R*uPS/d,3.,90.), RR=rp*d/uPS, R2=RR*RR, s=0., bias=.03+d*.0011;
   for(float k=0.;k<uN;k++){ float a=(k+g)/uN, th=a*6.2832*4.+g*6.2832; vec3 q=at(ivec2(px+vec2(cos(th),sin(th))*rp*a))-p; float vv=dot(q,q), vn_=dot(q,n), f=max(R2-vv,0.); s+=f*f*f*max((vn_-bias)/(.02*R2+vv),0.); }
   float o=s*2.7*RR/(R2*R2*R2*uN); ao=mix(.3,1.,exp(-o*1.5)); ao=mix(ao,1.,smoothstep(150.,255.,d));
@@ -48,20 +49,20 @@ void main(){ ivec2 i=ivec2(v*uRS); vec4 c=texelFetch(tC,i,0); float z=texelFetch
  if(uOn.x>.5&&z<1.){ vec3 rd=mat3(uCW)*vpos(v,d); float l=max(c.r,max(c.g,c.b)); float k=mix(s.r,1.,max(smoothstep(.55,1.9,l),fogAmt(rd))); c.rgb*=mix(vec3(k),vec3(1.),vec3(.06,.03,0.)*(1.-k)); }
  if(uOn.y>.5) c.rgb=max(c.rgb+(uSunC*vec3(1.,.86,.66))*s.g*uOn.w,c.rgb*.72);
  if(uOn.z>.5&&c.a<.98) c.rgb=max(c.rgb+rs.rgb/max(rs.a,1e-3)*(1.-c.a)*.75,0.);
- gl_FragColor=c; }`;
+ if(bad(c.rgb)) c.rgb=vec3(0.); gl_FragColor=c; }`;
 // the upscaler
 const TAA = COMMON + /* glsl */`uniform sampler2D tH2; uniform vec2 uOS,uJ; uniform mat4 uPV,uCarR; uniform float uDT,uCut;
 vec3 toY(vec3 c){ c/=1.+max(c.r,max(c.g,c.b)); return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25))); }
 vec3 toC(vec3 y){ vec3 c=max(vec3(y.x+y.y-y.z,y.x+y.z,y.x-y.y-y.z),0.); return c/max(1.-max(c.r,max(c.g,c.b)),.02); }
 vec4 cub(vec2 uv){ vec2 p=uv*uOS, c=floor(p-.5)+.5, f=p-c, w0=f*(-.5+f*(1.-.5*f)), w1=1.+f*f*(-2.5+1.5*f), w2=f*(.5+f*(2.-1.5*f)), w3=f*f*(-.5+.5*f), w12=w1+w2, p0=(c-1.)/uOS, p3=(c+2.)/uOS, p12=(c+w2/w12)/uOS;
  vec4 r=textureLod(tH2,vec2(p12.x,p0.y),0.)*(w12.x*w0.y)+textureLod(tH2,vec2(p0.x,p12.y),0.)*(w0.x*w12.y)+textureLod(tH2,p12,0.)*(w12.x*w12.y)+textureLod(tH2,vec2(p3.x,p12.y),0.)*(w3.x*w12.y)+textureLod(tH2,vec2(p12.x,p3.y),0.)*(w12.x*w3.y); return r/(w12.x*w0.y+w0.x*w12.y+w12.x*w12.y+w3.x*w12.y+w12.x*w3.y); }
-void main(){ vec2 rp=v*uRS; ivec2 i=ivec2(floor(rp-uJ)), mx=ivec2(uRS)-1, bi=i; float sc=uOS.x/uRS.x, W=0., W2=0., best=2., near=0.; vec3 c=vec3(0.),c2=vec3(0.),m1=vec3(0.),m2=vec3(0.),mn=vec3(9.),mxc=vec3(-9.);
- for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){ ivec2 q=clamp(i+ivec2(x,y),ivec2(0),mx); vec3 s=toY(texelFetch(tC,q,0).rgb); vec2 o=(vec2(i+ivec2(x,y))+.5+uJ-rp)*sc; float w=exp(-dot(o,o)*2.); float w2=exp(-dot(o,o)*.55); c2+=s*w2; W2+=w2; near=max(near,w); w+=1e-5; c+=s*w; W+=w; m1+=s; m2+=s*s; mn=min(mn,s); mxc=max(mxc,s); float z=texelFetch(tD,q,0).r; if(z<best){best=z;bi=q;} }
+void main(){ vec2 rp=v*uRS; ivec2 i=ivec2(floor(rp-uJ)), mx=ivec2(uRS)-1, bi=i; float sc=uOS.x/uRS.x, W=0., W2=0., best=2., near=0.; vec3 c=vec3(0.),c2=vec3(0.),m1=vec3(0.),m2=vec3(0.),mn=vec3(9.),mxc=vec3(-9.), ok=vec3(0.);
+ for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){ ivec2 q=clamp(i+ivec2(x,y),ivec2(0),mx); vec3 s=texelFetch(tC,q,0).rgb; if(bad(s)) s=ok; else ok=s; s=toY(s); vec2 o=(vec2(i+ivec2(x,y))+.5+uJ-rp)*sc; float w=exp(-dot(o,o)*2.); float w2=exp(-dot(o,o)*.55); c2+=s*w2; W2+=w2; near=max(near,w); w+=1e-5; c+=s*w; W+=w; m1+=s; m2+=s*s; mn=min(mn,s); mxc=max(mxc,s); float z=texelFetch(tD,q,0).r; if(z<best){best=z;bi=q;} }
  c/=W; c2/=W2; m1/=9.; m2=sqrt(max(m2/9.-m1*m1,0.));
  float code=texelFetch(tC,bi,0).a, d=lin(best); vec2 tu=(vec2(bi)+.5)/uRS; vec3 wp=mat3(uCW)*vpos(tu,d)+uCP; float keep=14., tight=1.25;
  if(code>1.1&&code<1.4) wp=(uCarR*vec4(wp,1.)).xyz; else if(code>1.9){ float k=code-2., a=floor(k/31.), sp=k-a*31.; if(sp<.5){ keep=2.5; tight=.9; } else { a*=.09817477; wp-=vec3(sin(a),0.,cos(a))*sp*uDT; } }
  vec4 pc=uPV*vec4(wp,1.); vec2 hu=v+(pc.xy/pc.w*.5+.5)-(tu+uJ/uRS); float n=0.; vec3 o=c2; // no history: a softer, smoother guess
- if(uCut<.5&&pc.w>0.&&hu.x>0.&&hu.y>0.&&hu.x<1.&&hu.y<1.){ vec4 h=cub(hu); float mv=length((hu-v)*uOS); keep=mix(keep,min(keep,6.),clamp(mv/24.,0.,1.)); tight=mix(tight,1.,clamp(mv/6.,0.,1.)); vec3 hy=h.rgb, lo=max(m1-m2*tight,mn), hi=min(m1+m2*tight,mxc), ce=(lo+hi)*.5, ex=(hi-lo)*.5+1e-4, dv=hy-ce; vec3 ts=abs(dv)/ex; float k=max(ts.x,max(ts.y,ts.z)); if(k>1.) hy=ce+dv/k; n=min(max(h.a,0.),keep); n*=mix(1.,.45,clamp((k-1.)*.5,0.,1.)); o=mix(hy,mix(c2,c,clamp(n*.7,0.,1.)),near/(n+near)); }
+ if(uCut<.5&&pc.w>0.&&hu.x>0.&&hu.y>0.&&hu.x<1.&&hu.y<1.){ vec4 h=cub(hu); if(bad(h.rgb)||bad(h.aaa)) h=vec4(c2,0.); /* past frames feed the next one, so one bad pixel would stay and grow */ float mv=length((hu-v)*uOS); keep=mix(keep,min(keep,6.),clamp(mv/24.,0.,1.)); tight=mix(tight,1.,clamp(mv/6.,0.,1.)); vec3 hy=h.rgb, lo=max(m1-m2*tight,mn), hi=min(m1+m2*tight,mxc), ce=(lo+hi)*.5, ex=(hi-lo)*.5+1e-4, dv=hy-ce; vec3 ts=abs(dv)/ex; float k=max(ts.x,max(ts.y,ts.z)); if(k>1.) hy=ce+dv/k; n=min(max(h.a,0.),keep); n*=mix(1.,.45,clamp((k-1.)*.5,0.,1.)); o=mix(hy,mix(c2,c,clamp(n*.7,0.,1.)),near/(n+near)); }
  gl_FragColor=vec4(o,n+near); }`;
 const UNPACK = 'vec3 rd_(vec2 u){ vec3 y=texture2D(t,u).rgb; if(yc<.5) return y; vec3 c=max(vec3(y.x+y.y-y.z,y.x+y.z,y.x-y.y-y.z),0.); return c/max(1.-max(c.r,max(c.g,c.b)),.02); }';
 export class Post {
